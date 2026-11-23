@@ -271,8 +271,17 @@ internal abstract class UsbmuxConnection(UsbmuxdSocket socket, UsbmuxdVersion pr
         DictionaryNode msg = new DictionaryNode() {
             { "MessageType", new StringNode("ReadBUID") }
         };
-        conn.Send(msg);
-        PlistResponse response = conn.ReceivePlist(tag);
+
+        PlistResponse response;
+        try {
+            conn.Send(msg);
+            response = conn.ReceivePlist(tag);
+        }
+        catch (Exception ex) when (ex is SocketException or UsbmuxException or ObjectDisposedException) {
+            // The socket connected but usbmuxd didn't complete the handshake (timeout, reset or closed early)
+            sock.Close();
+            throw new UsbmuxConnectionException("Failed to complete handshake with Usbmux", ex);
+        }
 
         if (response.Header.Version == UsbmuxdVersion.Plist) {
             // We know things are as they should be so return using this connection.

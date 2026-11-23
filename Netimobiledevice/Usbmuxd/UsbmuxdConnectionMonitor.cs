@@ -32,14 +32,27 @@ public sealed class UsbmuxdConnectionMonitor(Action<Exception>? errorCallback = 
         await _events.Writer.WriteAsync(new UsbmuxdConnectionEvent(usbmuxdDevice, UsbmuxdConnectionEventType.Add), cancellationToken);
     }
 
-    private async Task ConnectionListener() {
-        CancellationToken ct = _cancellationTokenSource.Token;
+    private async Task ConnectionListener(CancellationToken ct) {
+        try {
+            await ConnectionListenerLoop(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) {
+            // Expected when the monitor is stopped
+        }
+        catch (Exception ex) {
+            // Never let the background listener fault, otherwise the exception goes unobserved
+            _logger?.LogError(ex, "Usbmuxd connection listener stopped unexpectedly");
+            _errorCallback?.Invoke(ex);
+        }
+    }
+
+    private async Task ConnectionListenerLoop(CancellationToken ct) {
         do {
             UsbmuxConnection muxConnection;
             try {
                 muxConnection = UsbmuxConnection.Create(logger: _logger);
             }
-            catch (UsbmuxConnectionException ex) {
+            catch (Exception ex) when (ex is not OperationCanceledException) {
                 _errorCallback?.Invoke(ex);
                 _logger?.LogWarning(ex, "Issue trying to create UsbmuxConnection");
 
@@ -49,8 +62,17 @@ public sealed class UsbmuxdConnectionMonitor(Action<Exception>? errorCallback = 
             }
 
             using (muxConnection) {
-                UsbmuxdResult usbmuxError = await muxConnection.ListenAsync(ct).ConfigureAwait(false);
+                UsbmuxdResult usbmuxError;
+                try {
+                    usbmuxError = await muxConnection.ListenAsync(ct).ConfigureAwait(false);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException) {
+                    _logger?.LogWarning(ex, "Issue trying to listen on UsbmuxConnection");
+                    usbmuxError = UsbmuxdResult.UnknownError;
+                }
+
                 if (usbmuxError != UsbmuxdResult.Ok) {
+                    await Task.Delay(500, ct).ConfigureAwait(false);
                     continue;
                 }
 
@@ -187,7 +209,7 @@ public sealed class UsbmuxdConnectionMonitor(Action<Exception>? errorCallback = 
             }
 
             _cancellationTokenSource = new CancellationTokenSource();
-            _connectionMonitorTask = ConnectionListener();
+            _connectionMonitorTask = ConnectionListener(_cancellationTokenSource.Token);
         }
     }
 
