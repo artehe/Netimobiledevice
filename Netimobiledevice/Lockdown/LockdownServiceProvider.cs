@@ -24,6 +24,14 @@ public abstract class LockdownServiceProvider {
     public LockdownServiceProvider() { }
 
     /// <summary>
+    /// Get the device's current date and time.
+    /// </summary>
+    public async Task<DateNode> GetDateAsync() {
+        PropertyNode? timestamp = await GetValueAsync("TimeIntervalSince1970");
+        return timestamp?.AsDateNode() ?? new DateNode();
+    }
+
+    /// <summary>
     /// Gets the value for the specified domain and key.
     /// </summary>
     /// <param name="domain">The domain to obtain the value from.</param>
