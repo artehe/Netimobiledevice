@@ -87,6 +87,10 @@ public class AfcService(
         foreach (ulong key in _pending.Keys) {
             if (_pending.TryRemove(key, out TaskCompletionSource<(AfcError Status, byte[] Data)>? waiter)) {
                 waiter.TrySetException(exception);
+
+                // The caller may have already stopped waiting (its WaitAsync was cancelled), in which case
+                // nothing observes this fault and the finalizer raises UnobservedTaskException. Mark it observed.
+                _ = waiter.Task.Exception;
             }
         }
     }

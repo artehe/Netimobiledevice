@@ -146,6 +146,10 @@ public abstract class LockdownService : IAsyncDisposable {
             catch (Exception ex) {
                 ResetConnectAttempt(tcs);
                 tcs.TrySetException(ex);
+
+                // We rethrow ex ourselves; if no other caller joined this attempt nothing else observes the
+                // TCS fault, which would otherwise surface later as an UnobservedTaskException.
+                _ = tcs.Task.Exception;
                 throw;
             }
         }
